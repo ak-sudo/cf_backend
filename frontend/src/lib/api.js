@@ -61,6 +61,7 @@ export const getUploadSignature = () => api.post('/reports/upload-signature');
 export const createReport = (data) => api.post('/reports', data);
 export const listReports = (params) => api.get('/reports', { params });
 export const getReportById = (id) => api.get(`/reports/${id}`);
+export const assignDepartment = (id, data) => api.patch(`/reports/${id}/department`, data);
 export const assignWorker = (id, data) => api.patch(`/reports/${id}/assign`, data);
 export const updateReportStatus = (id, data) => api.patch(`/reports/${id}/status`, data);
 
