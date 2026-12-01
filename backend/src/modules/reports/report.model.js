@@ -166,6 +166,16 @@ const reportSchema = new mongoose.Schema(
       type: aiAnalysisSchema,
       default: () => ({}),
     },
+    // Set when a Super Admin routes the report to a department during review
+    departmentAssignedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    departmentAssignedAt: {
+      type: Date,
+      default: null,
+    },
     assignedWorkerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

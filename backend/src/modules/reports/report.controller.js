@@ -65,6 +65,21 @@ class ReportController {
   }
 
   /**
+   * Route a pending-review report to a department (Super Admin)
+   */
+  async assignDepartment(req, res, next) {
+    try {
+      const report = await reportService.assignDepartment(req.user, req.params.id, req.body.department);
+      return successResponse(res, {
+        message: 'Report successfully routed to department',
+        data: { report },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * Assign report to field worker (Admin / Super Admin)
    */
   async assignWorker(req, res, next) {

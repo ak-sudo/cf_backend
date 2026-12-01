@@ -16,6 +16,7 @@ const { scheduleReportAnalysis } = require('../../queues/report-queue');
 const { generateUploadSignature } = require('../../config/cloudinary');
 const notificationService = require('../notifications/notification.service');
 const { NOTIFICATION_TYPES } = require('../../constants/notifications');
+const auditService = require('../audit/audit.service');
 const logger = require('../../utils/logger');
 
 class ReportService {
@@ -129,8 +130,10 @@ class ReportService {
       // Citizens by default see their own reports
       filter.citizenId = caller._id;
     } else if (caller.role === ROLES.ADMIN) {
-      // Admins are locked to their department
+      // Admins are locked to their department and never see reports that
+      // are still awaiting Super Admin routing
       filter.department = caller.department;
+      filter.status = { $ne: REPORT_STATUSES.PENDING_REVIEW };
     } else if (caller.role === ROLES.WORKER) {
       // Workers view tasks assigned to them or in their department
       if (assignedWorkerId) {
@@ -144,7 +147,13 @@ class ReportService {
       if (citizenId) filter.citizenId = citizenId;
     }
 
-    if (status) filter.status = status;
+    if (status) {
+      if (caller.role === ROLES.ADMIN && status === REPORT_STATUSES.PENDING_REVIEW) {
+        filter.status = { $in: [] };
+      } else {
+        filter.status = status;
+      }
+    }
     if (category) filter.category = category;
     if (severity) filter.severity = severity;
     if (assignedWorkerId && caller.role !== ROLES.CITIZEN) {
@@ -211,7 +220,7 @@ class ReportService {
         throw new ForbiddenError('You are not authorized to view this report');
       }
     } else if (caller.role === ROLES.ADMIN) {
-      if (report.department !== caller.department) {
+      if (report.department !== caller.department || this._awaitingRouting(report)) {
         throw new ForbiddenError('You can only view reports in your assigned department');
       }
     } else if (caller.role === ROLES.WORKER) {
@@ -222,6 +231,52 @@ class ReportService {
         throw new ForbiddenError('You can only view reports assigned to you or in your department');
       }
     }
+
+    return report;
+  }
+
+  /**
+   * A PENDING_REVIEW report is owned by the Super Admin until routed to a department
+   */
+  _awaitingRouting(report) {
+    return report.status === REPORT_STATUSES.PENDING_REVIEW;
+  }
+
+  /**
+   * Super Admin routes a PENDING_REVIEW report to a department.
+   * Department admins can then assign workers from that department.
+   */
+  async assignDepartment(caller, reportId, department) {
+    const report = await Report.findById(reportId);
+    if (!report) {
+      throw new NotFoundError('Report not found');
+    }
+
+    if (report.status !== REPORT_STATUSES.PENDING_REVIEW) {
+      throw new BadRequestError('Only reports in PENDING_REVIEW can be assigned to a department');
+    }
+
+    const previousDepartment = report.department;
+    report.department = department;
+    report.departmentAssignedBy = caller._id;
+    report.departmentAssignedAt = new Date();
+    report.status = REPORT_STATUSES.SUBMITTED;
+    await report.save();
+
+    auditService.recordAction({
+      actorId: caller._id,
+      actorEmail: caller.email,
+      actorRole: caller.role,
+      action: 'REPORT_DEPARTMENT_ASSIGNED',
+      targetResource: 'Report',
+      targetId: report._id.toString(),
+      changes: { previousDepartment, department, status: REPORT_STATUSES.SUBMITTED },
+    });
+
+    logger.info(
+      { reportId: report._id, department, assignedBy: caller._id },
+      'Report routed to department by Super Admin'
+    );
 
     return report;
   }
@@ -238,6 +293,10 @@ class ReportService {
     // RBAC: caller must be Admin for this department or Super Admin
     if (caller.role === ROLES.ADMIN && report.department !== caller.department) {
       throw new ForbiddenError(`You can only assign reports within your department (${caller.department})`);
+    }
+
+    if (caller.role === ROLES.ADMIN && this._awaitingRouting(report)) {
+      throw new ForbiddenError('This report must be assigned to a department by a Super Admin first');
     }
 
     // Validate worker existence and department match

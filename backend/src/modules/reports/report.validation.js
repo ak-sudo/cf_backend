@@ -66,6 +66,12 @@ const assignWorkerSchema = z.object({
   workerId: z.string().regex(objectIdRegex, { message: 'Invalid worker user ID format' }),
 });
 
+const assignDepartmentSchema = z.object({
+  department: z.enum(DEPARTMENTS, {
+    errorMap: () => ({ message: 'Invalid department' }),
+  }),
+});
+
 const listReportsQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -86,5 +92,6 @@ module.exports = {
   createReportSchema,
   updateReportStatusSchema,
   assignWorkerSchema,
+  assignDepartmentSchema,
   listReportsQuerySchema,
 };

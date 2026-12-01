@@ -8,6 +8,7 @@ const {
   createReportSchema,
   updateReportStatusSchema,
   assignWorkerSchema,
+  assignDepartmentSchema,
   listReportsQuerySchema,
 } = require('./report.validation');
 
@@ -38,6 +39,14 @@ router.get(
   '/:id',
   validate({ params: reportIdParamSchema }),
   reportController.getReportById
+);
+
+// Route a PENDING_REVIEW report to a department (Super Admin only)
+router.patch(
+  '/:id/department',
+  requireRoles(ROLES.SUPER_ADMIN),
+  validate({ params: reportIdParamSchema, body: assignDepartmentSchema }),
+  reportController.assignDepartment
 );
 
 // Assign report to field worker (Admin / Super Admin only)
